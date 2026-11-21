@@ -175,6 +175,20 @@ CALLS are newest first."
         (should (eq (plist-get spec :fullscreen) t))
         (should (eq (plist-get spec :repeat) t))))))
 
+(ert-deftest ewm-input-tests/filter-keeps-keys-from-being-intercepted ()
+  "A spec a function on `ewm-intercept-keys-filter-functions' takes is not sent."
+  (let ((ewm-mode-map (make-sparse-keymap))
+        (ewm-intercept-keys-filter-functions
+         (list (lambda (spec) (equal (plist-get spec :description) "s-q"))))
+        captured)
+    (keymap-set ewm-mode-map "s-q" #'kill-buffer)
+    (keymap-set ewm-mode-map "s-z" #'kill-buffer)
+    (cl-letf (((symbol-function 'ewm-intercept-keys-module)
+               (lambda (keys) (setq captured keys))))
+      (ewm--send-intercept-keys))
+    (should (equal (mapcar (lambda (spec) (plist-get spec :description)) captured)
+                   '("s-z")))))
+
 (ert-deftest ewm-input-tests/mode-map-edit-resends-once-idle ()
   "Binding keys in `ewm-mode-map' resends the list once, when Emacs is idle."
   (let ((ewm-mode-map (make-sparse-keymap)) (sent 0))
