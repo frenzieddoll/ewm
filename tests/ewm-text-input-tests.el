@@ -331,6 +331,49 @@ Ctrl-modified text are handed back to the compositor, never committed."
       (should-not ewm-text-input-mode)
       (should (equal ewm-text-input-tests--intercepts '(nil nil t nil nil))))))
 
+;;;; Hooks for composers other than quail
+
+(ert-deftest ewm-text-input-tests/key-functions-claim-a-key ()
+  "A function on `ewm-text-input-key-functions' that takes a key stops the relay."
+  (ewm-text-input-tests--with-state
+    (ewm-text-input-tests--with-buffers (surface)
+      (puthash 10 surface ewm--surfaces)
+      (ewm-text-input-tests--czech surface)
+      (let* (offered
+             (ewm-text-input-key-functions
+              (list (lambda (event key buf)
+                      (push (list (alist-get 'surface_id event) key buf) offered)
+                      (eql key ?a)))))
+        (ewm--handle-key (ewm-text-input-tests--key "a"))
+        (should (equal offered `((10 ?a ,surface))))
+        (should-not unread-command-events)
+        ;; Declined, the key takes the input method's path as before.
+        (ewm--handle-key (ewm-text-input-tests--key "b"))
+        (should (equal (car unread-command-events) '(ewm-text-input-key 10 ?b)))))))
+
+(ert-deftest ewm-text-input-tests/composer-turns-interception-on ()
+  "A surface a composer claims is intercepted with no input method."
+  (ewm-text-input-tests--with-state
+    (ewm-text-input-tests--with-buffers (surface)
+      (puthash 10 surface ewm--surfaces)
+      (setq ewm-text-input-tests--focused-id 10)
+      (let ((ewm-text-input-surface-composer-functions
+             (list (lambda () (eq (current-buffer) surface)))))
+        (ewm-text-input-auto-mode 1)
+        (ewm--handle-text-input-activated)
+        (should ewm-text-input-mode)
+        (should (car ewm-text-input-tests--intercepts))))))
+
+(ert-deftest ewm-text-input-tests/focus-hooks-follow-the-field ()
+  "The activate and deactivate hooks run as the client field gains and loses focus."
+  (ewm-text-input-tests--with-state
+    (let* (seen
+           (ewm-text-input-activate-hook (list (lambda () (push 'on seen))))
+           (ewm-text-input-deactivate-hook (list (lambda () (push 'off seen)))))
+      (ewm--handle-text-input-activated)
+      (ewm--handle-text-input-deactivated)
+      (should (equal seen '(off on))))))
+
 (ert-deftest ewm-text-input-tests/auto-mode-ignores-ambient-input-method ()
   "Interception tracks the focused surface's input method, not an ambient one."
   (ewm-text-input-tests--with-state

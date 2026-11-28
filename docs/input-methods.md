@@ -261,9 +261,10 @@ X client            xwayland-satellite / Xwayland            Emacs (ewm-xim)
 - Every key press the client forwards is answered with `SYNC_REPLY` at
   once, since Xlib blocks until it is. Emacs's answer follows later.
 - The key becomes a compositor key event for the focused surface. If that
-  surface's buffer has an input method, it goes through `ewm--handle-key`
-  like a text-input key, so input methods serve X clients unchanged.
-  Otherwise it is handed straight back.
+  surface's buffer has an input method, or a composer on
+  `ewm-text-input-surface-composer-functions`, it goes through
+  `ewm--handle-key` like a text-input key, so input methods serve X clients
+  unchanged. Otherwise it is handed straight back.
 - What the input method commits, shows as preedit or hands back returns
   over XIM through `ewm-text-input-client-functions` instead of text
   input. An on-the-spot client (GTK, Wine) is sent `PREEDIT_START`,
@@ -271,9 +272,10 @@ X client            xwayland-satellite / Xwayland            Emacs (ewm-xim)
   its field. A commit ends the preedit first. The root-window style
   (xterm) gives the client no place for preedit, so it shows in the echo
   area.
-- A field losing focus (`UNSET_IC_FOCUS`) has its preedit ended. Not while
-  the input method itself reads, as when a read of its own takes the focus
-  to the minibuffer.
+- A field losing focus (`UNSET_IC_FOCUS`) has its preedit ended and runs
+  `ewm-text-input-deactivate-hook`, as a text-input field does, so a
+  composer drops its unconfirmed text. Not while the input method itself
+  reads, as when a read of its own takes the focus to the minibuffer.
 - xwayland-satellite starts on the first X connection, and the server's is
   one: it connects once EWM is ready (`ewm-mode-hook`), so Xwayland is up
   and the server registered before any client calls `XOpenIM`. If Xwayland
@@ -303,11 +305,15 @@ The compositor implements both protocols:
 - `zwp_input_method_v2` (compositor-side): Manages input method state
 
 Extension points other input code can use:
+- `ewm-text-input-key-functions`: take a key before the input method sees it
+- `ewm-text-input-surface-composer-functions`: say a surface buffer composes
+- `ewm-text-input-activate-hook`, `ewm-text-input-deactivate-hook`: a client
+  field gained or lost focus
 - `ewm-text-input-client-functions`: deliver commits, preedits and handed-back
   keys some other way than text input (XIM uses it)
 
 Key interception only occurs when:
 1. Text input is active (app requested it)
-2. An Emacs input method is enabled
+2. An Emacs input method is enabled (or a composer says the surface composes)
 3. The focused surface is not Emacs (Emacs handles its own input)
 4. `ewm-text-input-provider` is `emacs`

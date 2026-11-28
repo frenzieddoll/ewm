@@ -22,7 +22,8 @@
 ;;
 ;; A forwarded key is answered at once, so the client never waits on Emacs,
 ;; and becomes a compositor key event for the focused surface.  When that
-;; surface's buffer has an input method the event goes through
+;; surface's buffer has an input method, or a composer on
+;; `ewm-text-input-surface-composer-functions', the event goes through
 ;; `ewm--handle-key' like a text-input key; what the method commits, shows
 ;; as preedit or hands back then returns over XIM, by
 ;; `ewm-text-input-client-functions'.  Other keys go straight back.
@@ -30,8 +31,9 @@
 ;; Two input styles are offered.  On-the-spot (preedit callbacks), which
 ;; GTK and Wine pick, has the client draw the preedit in its field as it
 ;; changes.  The root-window style, xterm's, has no place for it in the
-;; client, so it shows in the echo area.  A field losing focus has its
-;; preedit ended.
+;; client, so it shows in the echo area.  A field losing focus runs
+;; `ewm-text-input-deactivate-hook', as a text-input field does, so its
+;; unconfirmed text is dropped.
 ;;
 ;; xwayland-satellite starts on the first X connection, and connecting here
 ;; is one: the server brings Xwayland up when EWM is ready, so clients find
@@ -692,9 +694,12 @@ It is aimed at SURFACE-ID and carries KEY, the `ewm-xim--key' to answer."
       (xim . ,key))))
 
 (defun ewm-xim--composes-p (buffer)
-  "Non-nil when surface BUFFER has an input method."
+  "Non-nil when surface BUFFER has an input method or a composer."
   (and (buffer-live-p buffer)
-       (buffer-local-value 'current-input-method buffer)))
+       (with-current-buffer buffer
+         (or current-input-method
+             (run-hook-with-args-until-success
+              'ewm-text-input-surface-composer-functions)))))
 
 (defun ewm-xim--on-forward-event (req client)
   "Take the key press REQ that CLIENT forwarded."
@@ -721,7 +726,7 @@ It is aimed at SURFACE-ID and carries KEY, the `ewm-xim--key' to answer."
                                              surface-id key))))))
 
 (defun ewm-xim--on-unfocus (ic-id)
-  "End the preedit of the field IC-ID names: it lost focus.
+  "Drop the unconfirmed text of the field IC-ID names: it lost focus.
 Not while the input method reads for it, as when a read of its own took
 the focus to the minibuffer."
   (when-let* ((ic (gethash ic-id ewm-xim--ics))
@@ -729,7 +734,8 @@ the focus to the minibuffer."
                                    using (hash-values i)
                                    when (eq i ic) return id))
               ((not (eql ewm-text-input--composing surface-id))))
-    (ewm-xim--preedit ic "")))
+    (ewm-xim--preedit ic "")
+    (run-hooks 'ewm-text-input-deactivate-hook)))
 
 (defun ewm-xim--live-p (ic)
   "Non-nil when IC's client is still connected."
