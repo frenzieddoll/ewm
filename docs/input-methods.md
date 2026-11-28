@@ -14,6 +14,7 @@
 | Delete surrounding text | `input_method_v2` | TODO | Cut in surface buffers, backspace during composition |
 | Input popup surface | `input_method_v2` | Done | Candidate window below the client cursor |
 | External input methods | `input_method_v2` | Done | `ewm-text-input-provider` hands the seat to fcitx5 or ibus |
+| DDSKK | `text_input_v3`, XIM | Done | `ewm-skk-mode` (`lisp/ewm-skk.el`) |
 | Xwayland clients | XIM | Done | `ewm-xim-mode` (`lisp/ewm-xim.el`), needs XELB; on-the-spot and root-window styles |
 
 ### Priority
@@ -204,6 +205,64 @@ A field deactivating mid-composition aborts it.
 
 No environment variables needed (unlike X11's `XMODIFIERS`).
 
+### DDSKK
+
+DDSKK is not a quail method: its `input-method-function` is `list` and the
+conversion happens in `skk-j-mode-map` commands editing the buffer, so the
+relay above would commit raw romaji. `lisp/ewm-skk.el` adapts it (opt-in):
+
+```elisp
+(require 'ewm-skk)
+(ewm-skk-mode 1)
+```
+
+Then turn on `japanese-skk` (`C-\`) or `skk-mode` in the app's buffer.
+DDSKK must already be installed and configured for Emacs itself: its
+dictionaries, `skk-egg-like-newline` and the rest apply unchanged. With
+`ewm-xim-mode` (below) the same works in Xwayland apps.
+
+- A key for a surface whose buffer has `skk-mode` queues an `ewm-skk-key`
+  special event. Its handler looks the key up in the surface buffer's keymaps
+  and runs the command between `pre-command-hook` and `post-command-hook`, as
+  the command loop would; keys DDSKK reads mid-command (the candidate list,
+  dictionary registration) come from `unread-command-events` like quail's.
+- After each key, text before the ▽/▼ mark (all text when not converting) is
+  confirmed: it is committed and deleted. The rest, with the pending romaji
+  prefix, is shown as preedit, so the buffer only holds unconfirmed text.
+- With nothing unconfirmed, only text keys and `ewm-skk-keys` (`C-j`) go to
+  DDSKK; Return, Backspace and shortcuts reach the client untouched. Mid
+  conversion, DDSKK commands (and `ewm-skk-commands`) run; any other key
+  confirms the conversion and then reaches the client.
+- A newline produced by Return (DDSKK confirms and inserts one unless
+  `skk-egg-like-newline`) is typed into the client as Return.
+- A field deactivating drops the unconfirmed reading without learning it.
+- The compositor applies `ewm-surface-emulate-keys` and `ewm-mode-map` keys
+  before text input sees them, and a client handed C-m as Return keeps its
+  preedit as text. While ▽/▼ is open, the focused surface's emulations and
+  the `ewm-mode-map` keys bound to DDSKK commands are not intercepted
+  (`ewm-intercept-keys-filter-functions`). A key then keeps its DDSKK meaning
+  (C-m confirms, C-g cancels), takes the key it emulates when only that one
+  means something to DDSKK (C-h as Backspace), or confirms and sends what it
+  emulates.
+- Before DDSKK's registration minibuffer takes the focus, the client's
+  preedit is cleared, since a client losing focus may keep it as text.
+  The reading itself survives the registration, and what it confirms is
+  committed once the minibuffer exits.
+
+Keys DDSKK commonly binds in Emacs keep working mid conversion even if
+`ewm-mode-map` or `ewm-surface-emulate-keys` claims them, for example:
+
+```elisp
+(define-key ewm-mode-map (kbd "C-j") #'skk-kakutei)   ; still confirms
+(customize-set-variable
+ 'ewm-surface-emulate-keys
+ (append '(("C-m" . "<return>") ("C-h" . "<backspace>") ("C-g" . "<escape>"))
+         ewm-surface-emulate-keys))
+```
+
+With nothing converting these keys behave as configured; while ▽/▼ is
+open C-m confirms, C-h deletes in the reading and C-g cancels.
+
 ## Xwayland Clients (XIM)
 
 X clients run through xwayland-satellite and never see `text_input_v3`, so
@@ -330,6 +389,7 @@ internals:
 
 Key interception only occurs when:
 1. Text input is active (app requested it)
-2. An Emacs input method is enabled (or a composer says the surface composes)
+2. An Emacs input method is enabled (or a composer says the surface
+   composes, as `ewm-skk-mode` does for `skk-mode`)
 3. The focused surface is not Emacs (Emacs handles its own input)
 4. `ewm-text-input-provider` is `emacs`

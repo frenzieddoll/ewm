@@ -38,6 +38,11 @@ fn ewm_session_ert_suite() {
 }
 
 #[test]
+fn ewm_skk_ert_suite() {
+    common::run_ert_suite("ewm-skk-tests.el");
+}
+
+#[test]
 fn ewm_xim_ert_suite() {
     common::run_ert_suite("ewm-xim-tests.el");
 }
