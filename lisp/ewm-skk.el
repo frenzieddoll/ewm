@@ -87,6 +87,9 @@ then goes to the client."
 (defvar ewm-skk--depth 0
   "Minibuffer depth when DDSKK started the running key.")
 
+(defvar ewm-skk--lent nil
+  "Non-nil once DDSKK's minibuffer took the focus from the running key's field.")
+
 (defvar ewm-skk--converting nil
   "Surface buffer in ▽/▼ whose intercepted keys are lifted, else nil.")
 
@@ -317,6 +320,7 @@ So C-h emulating Backspace deletes in the reading."
 A client losing focus may keep its preedit as typed text."
   (when (and (buffer-live-p ewm-skk--running)
              (= (minibuffer-depth) (1+ ewm-skk--depth)))
+    (setq ewm-skk--lent t)
     (with-current-buffer ewm-skk--running
       (ewm-skk--show-preedit ewm-surface-id ""))))
 
@@ -362,6 +366,7 @@ Keys DDSKK reads or hands back meanwhile run there too."
         (let ((ewm-text-input--composing surface-id)
               (ewm-skk--running buf)
               (ewm-skk--depth (minibuffer-depth))
+              (ewm-skk--lent nil)
               (minibuffer-setup-hook
                (cons #'ewm-skk--minibuffer-setup minibuffer-setup-hook))
               ;; Unconfirmed text is preedit, not an insertion to commit.
@@ -383,11 +388,20 @@ Keys DDSKK reads or hands back meanwhile run there too."
                         ewm-skk--running nil)))))
           (setq ewm-text-input--raw nil)
           (when (and ewm-skk--running (buffer-live-p buf))
-            ;; The field went away: its keys and unconfirmed text die with it.
+            ;; The field went away: its keys die with it.
             (ewm-skk--handed-back)
             (while (eq (car-safe (car unread-command-events)) 'no-record)
               (pop unread-command-events))
-            (ewm-skk--abandon)))))))
+            (cond
+             ;; DDSKK's minibuffer took the focus, and the field gets it
+             ;; back: keep the reading for it, as an Emacs buffer would
+             ;; after a registration given up.
+             (ewm-skk--lent
+              (unless ewm-text-input--client-active
+                ;; What the client shows now; the field coming back shows the rest.
+                (setq ewm-skk--preedit "")))
+             ;; Its unconfirmed text dies with it.
+             (t (ewm-skk--abandon)))))))))
 
 (defun ewm-skk--compose ()
   "Run DDSKK for the key in `last-input-event'."
@@ -448,6 +462,15 @@ keys DDSKK may want do, and the rest reach the client at once."
        (with-current-buffer buf (ewm-skk--abandon))))
    ewm--surfaces))
 
+(defun ewm-skk--field-back ()
+  "Show the reading again in a field that comes back mid-conversion."
+  (when-let* ((buf (ewm--surface-buffer (ewm-get-focused-id)))
+              ((not (eq buf ewm-skk--running)))
+              ((ewm-skk--surface-p buf)))
+    (with-current-buffer buf
+      (unless (ewm-skk--idle-p)
+        (ewm-skk--show-preedit ewm-surface-id (ewm-skk--preedit-text))))))
+
 (defun ewm-skk--composer-p ()
   "Non-nil when the current surface buffer is in `skk-mode'."
   (bound-and-true-p skk-mode))
@@ -470,6 +493,7 @@ reading as preedit; other surfaces keep the plain input method relay."
     (funcall add 'ewm-text-input-key-functions #'ewm-skk--handle-key)
     (funcall add 'ewm-text-input-surface-composer-functions #'ewm-skk--composer-p)
     (funcall add 'ewm-text-input-deactivate-hook #'ewm-skk--field-gone)
+    (funcall add 'ewm-text-input-activate-hook #'ewm-skk--field-back)
     (funcall add 'ewm-intercept-keys-filter-functions #'ewm-skk--lifted-p))
   (unless ewm-skk-mode
     (when ewm-skk--converting

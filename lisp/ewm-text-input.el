@@ -54,6 +54,9 @@ Not consulted for keys an input method reads mid-composition.")
 Run in the focused surface buffer with no arguments; a non-nil value turns
 interception on like an active input method does.")
 
+(defvar ewm-text-input-activate-hook nil
+  "Normal hook run after a client text field gained focus.")
+
 (defvar ewm-text-input-deactivate-hook nil
   "Normal hook run after the client text field lost focus.
 Also run for a field that takes keys another way, such as over XIM.")
@@ -74,7 +77,8 @@ the way they came.")
 (defun ewm--handle-text-input-activated ()
   "Note that a client text field gained focus."
   (setq ewm-text-input--client-active t)
-  (when ewm-text-input-auto-mode (ewm-text-input--refresh-auto-state)))
+  (when ewm-text-input-auto-mode (ewm-text-input--refresh-auto-state))
+  (run-hooks 'ewm-text-input-activate-hook))
 
 (defun ewm--handle-text-input-deactivated ()
   "Note that the client text field lost focus, aborting any composition."

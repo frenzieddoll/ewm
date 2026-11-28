@@ -494,5 +494,37 @@ takes the focus, so the client cannot keep the reading as text."
       (should (equal (ewm-skk-tests--commits) '("日本語")))
       (should (equal (ewm-skk-tests--preedit) "")))))
 
+;; DDSKK's minibuffer takes the focus: the field deactivates.
+(defun ewm-skk-tests--registering (answer)
+  "A `read-from-minibuffer' that registers ANSWER, or quits if it is nil."
+  (lambda (&rest _)
+    (run-hooks 'minibuffer-setup-hook)
+    (ewm--handle-text-input-deactivated)
+    ;; The minibuffer's command loop reads what deactivation queued.
+    (setq unread-command-events nil)
+    (if answer answer (signal 'quit nil))))
+
+(ert-deftest ewm-skk-tests/registration-given-up-keeps-the-reading ()
+  "Quitting the registration minibuffer goes back to the reading, as in
+Emacs, and the field shows it again when it gets the focus back."
+  (ewm-skk-tests--with-surface
+    (let ((depth 0))
+      (cl-letf (((symbol-function 'minibuffer-depth) (lambda () depth))
+                ((symbol-function 'read-from-minibuffer)
+                 (let ((read (ewm-skk-tests--registering nil)))
+                   (lambda (&rest args)
+                     (setq depth 1)
+                     (unwind-protect (apply read args) (setq depth 0))))))
+        (ewm-skk-tests--type "Nihongo" ?\s)))
+    (should-not (ewm-skk-tests--commits))
+    (should (equal (with-current-buffer surface (buffer-string)) "▽にほんご"))
+    (setq ewm-skk-tests--sent nil)
+    (ewm--handle-text-input-activated)
+    (should (equal ewm-skk-tests--sent '((preedit . "▽にほんご"))))
+    ;; The conversion carries on from there.
+    (ewm-skk-tests--type ?\C-j)
+    (should (equal (ewm-skk-tests--commits) '("にほんご")))
+    (should (ewm-skk-tests--clean surface))))
+
 (provide 'ewm-skk-tests)
 ;;; ewm-skk-tests.el ends here
