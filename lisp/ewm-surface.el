@@ -137,6 +137,10 @@ A nil regexp matches anything; matching is case-sensitive."
   "Live buffer of surface ID, else nil."
   (when-let* ((buf (gethash id ewm--surfaces)) ((buffer-live-p buf))) buf))
 
+(defun ewm-surface-buffer (id)
+  "Live buffer of surface ID, else nil."
+  (ewm--surface-buffer id))
+
 (defmacro ewm--with-surface-buffer-from-event (event &rest body)
   "Run BODY in the surface buffer for EVENT's `id', when live; else no-op.
 Absorbs the race where the surface vanishes between the compositor

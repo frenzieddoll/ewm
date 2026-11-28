@@ -621,6 +621,12 @@ Emulations go first, since the compositor takes the first match."
             (seq-keep (lambda (item) (ewm--event-to-intercept-spec (car item) (cdr item)))
                       (ewm--mode-map-entries)))))))
 
+(defun ewm-send-intercept-keys ()
+  "Tell the compositor which keys to intercept now, if it runs.
+Call it when a function on `ewm-intercept-keys-filter-functions' would
+answer differently."
+  (when ewm--module-mode (ewm--send-intercept-keys)))
+
 (defun ewm-input--on-define-key (keymap &optional _key _def _remove)
   "Resend the intercept list once idle after a change to `ewm-mode-map'."
   (when (and (eq keymap ewm-mode-map) (null ewm-input--resend-timer))

@@ -374,6 +374,29 @@ Ctrl-modified text are handed back to the compositor, never committed."
       (ewm--handle-text-input-deactivated)
       (should (equal seen '(off on))))))
 
+(ert-deftest ewm-text-input-tests/key-event-names-the-key ()
+  "`ewm-text-input-key-event' builds an event that reads back as the same key."
+  (dolist (key (list ?a ?A ?\C-g (aref (kbd "C-S-f") 0) 'return
+                     (aref (kbd "M-<backspace>") 0)))
+    (let ((event (ewm-text-input-key-event 10 key)))
+      (should (eql (alist-get 'surface_id event) 10))
+      (should-not (alist-get 'keycode event))
+      (should (eql (ewm-text-input--event event) key)))))
+
+(ert-deftest ewm-text-input-tests/adapter-names-follow-the-relay ()
+  "The public names read and bind the relay's own state."
+  (ewm-text-input-tests--with-state
+    (let ((ewm-text-input-composing 10))
+      (should (eql ewm-text-input--composing 10)))
+    (should-not ewm-text-input--composing)
+    (should-not (ewm-text-input-client-active-p))
+    (ewm--handle-text-input-activated)
+    (should (ewm-text-input-client-active-p))
+    (let ((event (ewm-text-input-tests--key "a")))
+      (setq ewm-text-input-raw-keys (list event))
+      (should (eq (ewm-text-input-raw-key ?a) event))
+      (should-not ewm-text-input--raw))))
+
 (ert-deftest ewm-text-input-tests/auto-mode-ignores-ambient-input-method ()
   "Interception tracks the focused surface's input method, not an ambient one."
   (ewm-text-input-tests--with-state

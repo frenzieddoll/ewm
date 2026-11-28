@@ -10,6 +10,7 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'ewm-module)
 (ewm-module--declare)
 (require 'ewm-surface)
@@ -27,6 +28,18 @@ ibus, which then serves Emacs frames as well."
 (defun ewm-text-input--send-provider ()
   "Tell the compositor who serves client text input."
   (ewm-configure-text-input-module ewm-text-input-provider))
+
+(defvaralias 'ewm-text-input-composing 'ewm-text-input--composing
+  "Surface id whose input method is reading keys, else nil.
+An input adapter binds it around a read of its own, so the keys that
+arrive meanwhile are queued for that read as `(no-record . KEY)' in
+`unread-command-events', with their compositor events in
+`ewm-text-input-raw-keys'.")
+
+(defvaralias 'ewm-text-input-raw-keys 'ewm-text-input--raw
+  "Compositor key events queued for the input method's read, oldest first.
+Each matches a `(no-record . KEY)' in `unread-command-events';
+`ewm-text-input-raw-key' takes the one for a key the read handed back.")
 
 (defvar ewm-text-input--composing nil
   "Surface id whose input method is reading keys, else nil.")
@@ -285,6 +298,50 @@ Value is (SURFACE-ID TEXT CURSOR ANCHOR); CURSOR/ANCHOR are byte offsets."
     (ewm-text-input--drain surface-id)))
 
 (define-key special-event-map [ewm-text-input-key] #'ewm-text-input--compose)
+
+;;; For input adapters
+
+;; What an input adapter outside this file, such as a DDSKK adapter, uses
+;; along with the hooks above.
+
+(defun ewm-text-input-handle-key (event)
+  "Handle compositor key EVENT as if the compositor had just sent it."
+  (ewm--handle-key event))
+
+(defun ewm-text-input-key-event (surface-id key)
+  "A compositor key event for Emacs KEY aimed at SURFACE-ID.
+It has no keycode, so handing it back to the client does nothing."
+  (let ((base (event-basic-type key))
+        (mods (event-modifiers key)))
+    `((surface_id . ,surface-id)
+      ,@(if (characterp base)
+            `((utf8 . ,(string (if (memq 'shift mods) (upcase base) base))))
+          `((keysym . ,(car (rassq base ewm-text-input--keysym-events)))))
+      ,@(cl-loop for (mod . flag) in '((control . ctrl) (meta . alt)
+                                       (super . logo) (shift . shift))
+                 when (memq mod mods) collect (cons flag t)))))
+
+(defun ewm-text-input-forward-key (event)
+  "Hand compositor key EVENT back to its client, as the key it was."
+  (ewm-text-input--forward-key event))
+
+(defun ewm-text-input-raw-key (key)
+  "Take the queued compositor event of KEY, which a read handed back.
+Events queued before it are dropped.  Return nil when none matches."
+  (ewm-text-input--raw-key key))
+
+(defun ewm-text-input-text-p (event)
+  "Non-nil for an EVENT an input method reads as text."
+  (ewm-text-input--text-p event))
+
+(defun ewm-text-input-client-active-p ()
+  "Non-nil while a client text field is active over text input."
+  ewm-text-input--client-active)
+
+(defun ewm-text-input-refresh ()
+  "Recheck interception, after something a composer answers changed."
+  (when ewm-text-input-auto-mode
+    (ewm-text-input--refresh-auto-state)))
 
 ;;; Edit a field's content in an Emacs buffer.
 

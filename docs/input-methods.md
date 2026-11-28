@@ -316,6 +316,18 @@ Extension points other input code can use:
 - `ewm-intercepted-command-functions`: take an intercepted key before the
   command loop runs it
 
+An adapter outside EWM can rely on these public names, rather than on
+internals:
+- `ewm-text-input-composing`: bound around the adapter's own read, so keys
+  that arrive meanwhile are queued for it; `ewm-text-input-raw-keys` holds
+  their compositor events and `ewm-text-input-raw-key` takes one back
+- `ewm-text-input-handle-key`, `ewm-text-input-key-event`: handle a key as
+  if the compositor had sent it
+- `ewm-text-input-forward-key`: hand a compositor key back to its client
+- `ewm-text-input-text-p`, `ewm-text-input-client-active-p`,
+  `ewm-text-input-refresh`
+- `ewm-surface-buffer`, `ewm-send-intercept-keys`
+
 Key interception only occurs when:
 1. Text input is active (app requested it)
 2. An Emacs input method is enabled (or a composer says the surface composes)
