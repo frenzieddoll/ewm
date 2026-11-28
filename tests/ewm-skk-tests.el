@@ -303,6 +303,23 @@ or (key . KEYCODE).")
     (should (equal (ewm-skk-tests--commits) '("日本")))
     (should-not (ewm-skk-tests--keys))))
 
+(ert-deftest ewm-skk-tests/newline-and-indent-acts-as-newline ()
+  "Return bound to `newline-and-indent' confirms like `newline' does."
+  (ewm-skk-tests--with-surface
+    (with-current-buffer surface
+      (use-local-map (let ((map (make-sparse-keymap)))
+                       (set-keymap-parent map (current-local-map))
+                       (keymap-set map "RET" #'newline-and-indent)
+                       map)))
+    (let ((skk-egg-like-newline t))
+      (ewm-skk-tests--type "Nihonn " 'return))
+    (should (equal (ewm-skk-tests--commits) '("日本")))
+    (should-not (ewm-skk-tests--keys))
+    (ewm-skk-tests--type "Nihonn " 'return)
+    (should (equal (ewm-skk-tests--commits) '("日本" "日本")))
+    (should (equal (ewm-skk-tests--keys) '(36)))
+    (should (ewm-skk-tests--clean surface))))
+
 (ert-deftest ewm-skk-tests/other-keys-confirm-and-reach-the-client ()
   "A key DDSKK has no use for confirms the conversion, then reaches the client."
   (ewm-skk-tests--with-surface

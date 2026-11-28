@@ -69,6 +69,9 @@ then goes to the client."
     (escape . ?\e) (delete . ?\d))
   "Function keys as the ASCII keys `local-function-key-map' turns them into.")
 
+(defconst ewm-skk--command-remaps '((newline-and-indent . newline))
+  "Commands run as another one: a text field does its own indenting.")
+
 (defconst ewm-skk--marks '(?▽ ?▼)
   "Characters DDSKK puts before the text it is converting.")
 
@@ -223,7 +226,8 @@ client would keep its preedit as typed text."
 (defun ewm-skk--binding (key)
   "The command KEY runs in the current buffer, or nil."
   (let* ((key (alist-get key ewm-skk--key-translations key))
-         (cmd (key-binding (vector key) t)))
+         (cmd (key-binding (vector key) t))
+         (cmd (alist-get cmd ewm-skk--command-remaps cmd)))
     (and (commandp cmd) cmd)))
 
 (defun ewm-skk--skk-command-p (cmd)
