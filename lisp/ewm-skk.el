@@ -72,6 +72,13 @@ then goes to the client."
 (defconst ewm-skk--command-remaps '((newline-and-indent . newline))
   "Commands run as another one: a text field does its own indenting.")
 
+(defun ewm-skk--key-event (key)
+  "The event KEY names, a character or a one-key description, else nil."
+  (cond ((integerp key) key)
+        ((stringp key)
+         (let ((seq (key-parse key)))
+           (and (= (length seq) 1) (aref seq 0))))))
+
 (defconst ewm-skk--marks '(?▽ ?▼)
   "Characters DDSKK puts before the text it is converting.")
 
@@ -141,7 +148,7 @@ then goes to the client."
   "Keys the current surface's `ewm-surface-emulate-keys' sends for KEY, or nil."
   (cl-loop for (from . to) in (append ewm-surface-emulate-keys
                                       (default-value 'ewm-surface-emulate-keys))
-           when (and (not (symbolp from)) (eql (ewm--key-event from) key))
+           when (and (not (symbolp from)) (eql (ewm-skk--key-event from) key))
            return to))
 
 (defun ewm-skk--return-p (key)
@@ -160,7 +167,7 @@ An emulated KEY sends what it emulates, as the compositor would have."
   (ewm-skk--show-preedit surface-id "")
   (if-let* ((to (and key (ewm-skk--emulation key))))
       (ewm-send-key to surface-id)
-    (when raw (ewm-text-input--forward-key raw))))
+    (when raw (ewm-text-input-forward-key raw))))
 
 (defun ewm-skk--commit (surface-id text key raw)
   "Commit confirmed TEXT to SURFACE-ID.
@@ -194,7 +201,7 @@ KEY, compositor key RAW, is the key DDSKK just ran."
 
 (defun ewm-skk--resend-intercepts ()
   "Tell the compositor which keys to intercept now."
-  (when ewm--module-mode (ewm--send-intercept-keys)))
+  (ewm-send-intercept-keys))
 
 (defun ewm-skk--track-conversion ()
   "Lift intercepted keys while the current buffer converts, restore them after."
@@ -218,7 +225,7 @@ client would keep its preedit as typed text."
       (if (eq (car-safe dispatch) 'emulate)
           (or (null surface)
               (eql surface (buffer-local-value 'ewm-surface-id buf)))
-        (when-let* ((key (ewm--key-event (plist-get spec :description))))
+        (when-let* ((key (ewm-skk--key-event (plist-get spec :description))))
           (with-current-buffer buf
             (or (ewm-skk--emulation key)
                 (and (eq dispatch 'command)
@@ -232,21 +239,9 @@ may take it as a shortcut before its input method sees it (GTK's C-g),
 so the key is intercepted as a command instead, which
 `ewm-skk--intercepted' takes."
   (when (ewm-skk--must-reach-p spec)
-    (if ewm-text-input--client-active
+    (if (ewm-text-input-client-active-p)
         t
       (plist-put (copy-sequence spec) :dispatch 'command))))
-
-(defun ewm-skk--compositor-event (surface-id key)
-  "A compositor key event for KEY aimed at SURFACE-ID, with no keycode."
-  (let ((base (event-basic-type key))
-        (mods (event-modifiers key)))
-    `((surface_id . ,surface-id)
-      ,@(if (characterp base)
-            `((utf8 . ,(string (if (memq 'shift mods) (upcase base) base))))
-          `((keysym . ,(car (rassq base ewm-text-input--keysym-events)))))
-      ,@(cl-loop for (mod . flag) in '((control . ctrl) (meta . alt)
-                                       (super . logo) (shift . shift))
-                 when (memq mod mods) collect (cons flag t)))))
 
 (defun ewm-skk--intercepted (key)
   "Give intercepted KEY to the converting surface's DDSKK, when it is focused.
@@ -255,7 +250,7 @@ For `ewm-intercepted-command-functions'."
               ((buffer-live-p buf))
               (surface-id (buffer-local-value 'ewm-surface-id buf))
               ((eql surface-id (ewm-get-focused-id))))
-    (ewm--handle-key (ewm-skk--compositor-event surface-id key))
+    (ewm-text-input-handle-key (ewm-text-input-key-event surface-id key))
     t))
 
 ;;; Running keys
@@ -324,7 +319,7 @@ So C-h emulating Backspace deletes in the reading."
   (if (ewm-skk--skk-command-p (ewm-skk--binding key))
       key
     (let ((to (and (ewm-skk--emulation key)
-                   (ewm--key-event (ewm-skk--emulation key)))))
+                   (ewm-skk--key-event (ewm-skk--emulation key)))))
       (if (and to (ewm-skk--skk-command-p (ewm-skk--binding to))) to key))))
 
 (defun ewm-skk--key (surface-id key raw)
@@ -335,7 +330,7 @@ SURFACE-ID's client gets what DDSKK confirms or hands back."
    ((eq key 'ewm-text-input-abort))
    ((null key) (ewm-skk--forward surface-id nil raw))
    (t
-    (let ((run (cond ((or (ewm-text-input--text-p key) (member key ewm-skk-keys)) key)
+    (let ((run (cond ((or (ewm-text-input-text-p key) (member key ewm-skk-keys)) key)
                      ((not (ewm-skk--idle-p))
                       (let ((eff (ewm-skk--effective-key key)))
                         (and (ewm-skk--skk-command-p (ewm-skk--binding eff)) eff))))))
@@ -361,10 +356,10 @@ A client losing focus may keep its preedit as typed text."
 
 (defun ewm-skk--preedit-sync (_window)
   "Before a redisplay mid-command, show the client what DDSKK has so far."
-  (when-let* ((surface-id ewm-text-input--composing)
+  (when-let* ((surface-id ewm-text-input-composing)
               ;; Not while DDSKK's minibuffer holds the focus.
               ((= (minibuffer-depth) ewm-skk--depth))
-              (buf (ewm--surface-buffer surface-id))
+              (buf (ewm-surface-buffer surface-id))
               ((ewm-skk--surface-p buf)))
     (with-current-buffer buf
       (ewm-skk--show-preedit surface-id (ewm-skk--preedit-text)))))
@@ -380,25 +375,25 @@ list) gets them as keys rather than running them reentrantly."
               (if key
                   (push (cons (cons 'no-record key) raw) adopted)
                 ;; A read cannot take a key Emacs has no name for.
-                (ewm-text-input--forward-key raw))
+                (ewm-text-input-forward-key raw))
               t)))
     (setq adopted (nreverse adopted))
-    (setq ewm-text-input--raw (nconc (mapcar #'cdr adopted) ewm-text-input--raw))
+    (setq ewm-text-input-raw-keys (nconc (mapcar #'cdr adopted) ewm-text-input-raw-keys))
     (setq unread-command-events
           (nconc (mapcar #'car adopted) unread-command-events))))
 
 (defun ewm-skk--input (surface-id key raw)
   "Run KEY, compositor key RAW, through DDSKK on SURFACE-ID's buffer.
 Keys DDSKK reads or hands back meanwhile run there too."
-  (let ((buf (ewm--surface-buffer surface-id)))
+  (let ((buf (ewm-surface-buffer surface-id)))
     (if (not (ewm-skk--surface-p buf))
         ;; DDSKK went off while the key was queued.
-        (when raw (ewm-text-input--forward-key raw))
+        (when raw (ewm-text-input-forward-key raw))
       (with-current-buffer buf
         ;; A key DDSKK reads mid-command (a candidate list) arrives while
-        ;; composing, so `ewm--handle-key' queues it for that read.  The
+        ;; composing, so `ewm-text-input-handle-key' queues it for that read.  The
         ;; field going away clears this.
-        (let ((ewm-text-input--composing surface-id)
+        (let ((ewm-text-input-composing surface-id)
               (ewm-skk--running buf)
               (ewm-skk--depth (minibuffer-depth))
               (ewm-skk--lent nil)
@@ -410,18 +405,18 @@ Keys DDSKK reads or hands back meanwhile run there too."
                (cons #'ewm-skk--preedit-sync pre-redisplay-functions)))
           (ewm-skk--adopt-queued surface-id)
           (ewm-skk--key surface-id key raw)
-          (while (and ewm-text-input--composing (buffer-live-p buf))
+          (while (and ewm-text-input-composing (buffer-live-p buf))
             (let ((handed (ewm-skk--handed-back)))
               (cond
                (handed
                 (dolist (ev handed)
-                  (ewm-skk--key surface-id ev (ewm-text-input--raw-key ev))))
+                  (ewm-skk--key surface-id ev (ewm-text-input-raw-key ev))))
                ((eq (car-safe (car unread-command-events)) 'no-record)
                 (let ((ev (cdr (pop unread-command-events))))
-                  (ewm-skk--key surface-id ev (ewm-text-input--raw-key ev))))
-               (t (setq ewm-text-input--composing nil
+                  (ewm-skk--key surface-id ev (ewm-text-input-raw-key ev))))
+               (t (setq ewm-text-input-composing nil
                         ewm-skk--running nil)))))
-          (setq ewm-text-input--raw nil)
+          (setq ewm-text-input-raw-keys nil)
           (when (and ewm-skk--running (buffer-live-p buf))
             ;; The field went away: its keys die with it.
             (ewm-skk--handed-back)
@@ -432,7 +427,7 @@ Keys DDSKK reads or hands back meanwhile run there too."
              ;; back: keep the reading for it, as an Emacs buffer would
              ;; after a registration given up.
              (ewm-skk--lent
-              (unless ewm-text-input--client-active
+              (unless (ewm-text-input-client-active-p)
                 ;; What the client shows now; the field coming back shows the rest.
                 (setq ewm-skk--preedit "")))
              ;; Its unconfirmed text dies with it.
@@ -446,9 +441,9 @@ Keys DDSKK reads or hands back meanwhile run there too."
      ((not ewm-skk--running) (ewm-skk--input surface-id key raw))
      ;; A read inside DDSKK met a key queued before it: hand the key to
      ;; that read, as the oldest one waiting.
-     (key (push raw ewm-text-input--raw)
+     (key (push raw ewm-text-input-raw-keys)
           (push (cons 'no-record key) unread-command-events))
-     (t (ewm-text-input--forward-key raw)))))
+     (t (ewm-text-input-forward-key raw)))))
 
 (defun ewm-skk--pending-p ()
   "Non-nil when a key queued for DDSKK has yet to run."
@@ -462,7 +457,7 @@ keys DDSKK may want do, and the rest reach the client at once."
   (when (and (ewm-skk--surface-p surface-buf)
              (or (ewm-skk--pending-p)
                  (and key
-                      (or (ewm-text-input--text-p key)
+                      (or (ewm-text-input-text-p key)
                           (member key ewm-skk-keys)
                           (not (with-current-buffer surface-buf
                                  (ewm-skk--idle-p)))))))
@@ -488,18 +483,16 @@ keys DDSKK may want do, and the rest reach the client at once."
 
 (defun ewm-skk--field-gone ()
   "Abandon every SKK surface's conversion: its field went away."
-  (maphash
-   (lambda (_id buf)
-     ;; A buffer mid-key is abandoned once DDSKK returns.
-     (when (and (not (eq buf ewm-skk--running))
-                (ewm-skk--surface-p buf)
-                (not (with-current-buffer buf (ewm-skk--idle-p))))
-       (with-current-buffer buf (ewm-skk--abandon))))
-   ewm--surfaces))
+  (dolist (buf (buffer-list))
+    ;; A buffer mid-key is abandoned once DDSKK returns.
+    (when (and (not (eq buf ewm-skk--running))
+               (ewm-skk--surface-p buf)
+               (not (with-current-buffer buf (ewm-skk--idle-p))))
+      (with-current-buffer buf (ewm-skk--abandon)))))
 
 (defun ewm-skk--field-back ()
   "Show the reading again in a field that comes back mid-conversion."
-  (when-let* ((buf (ewm--surface-buffer (ewm-get-focused-id)))
+  (when-let* ((buf (ewm-surface-buffer (ewm-get-focused-id)))
               ((not (eq buf ewm-skk--running)))
               ((ewm-skk--surface-p buf)))
     (with-current-buffer buf
@@ -512,8 +505,7 @@ keys DDSKK may want do, and the rest reach the client at once."
 
 (defun ewm-skk--refresh (&rest _)
   "Recheck interception after `skk-mode' toggled."
-  (when ewm-text-input-auto-mode
-    (ewm-text-input--refresh-auto-state)))
+  (ewm-text-input-refresh))
 
 (define-key special-event-map [ewm-skk-key] #'ewm-skk--compose)
 
