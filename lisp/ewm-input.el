@@ -595,7 +595,13 @@ Command entries instead remap to `ewm-surface-emulate' in surface buffers."
   "Abnormal hook offered each intercept spec before it goes to the compositor.
 Called with the spec plist, which carries `:description', `:dispatch' and
 `:surface'; a function returning non-nil keeps the key from being
-intercepted.  Call `ewm--send-intercept-keys' when the answer changes.")
+intercepted, unless what it returns is a spec plist, which is intercepted
+in its place.  Call `ewm--send-intercept-keys' when the answer changes.")
+
+(defvar ewm-intercepted-command-functions nil
+  "Abnormal hook offered each intercepted key before Emacs runs it.
+Called with the key's event; the first function to return non-nil has
+taken it, and the command loop does not see it.")
 
 (defun ewm--send-intercept-keys ()
   "Send emulations and `ewm-mode-map' keys to the compositor.
@@ -604,9 +610,12 @@ Emulations go first, since the compositor takes the first match."
   (ewm-input--install-xf86-key-aliases)
   (ewm-intercept-keys-module
    (vconcat
-    (seq-remove
+    (seq-keep
      (lambda (spec)
-       (run-hook-with-args-until-success 'ewm-intercept-keys-filter-functions spec))
+       (let ((filtered (run-hook-with-args-until-success
+                        'ewm-intercept-keys-filter-functions spec)))
+         (cond ((keywordp (car-safe filtered)) filtered)
+               ((not filtered) spec))))
      (nconc (cl-loop for (surface . table) in (ewm--emulation-tables)
                      nconc (ewm--emulation-specs table surface))
             (seq-keep (lambda (item) (ewm--event-to-intercept-spec (car item) (cdr item)))
@@ -621,12 +630,16 @@ Emulations go first, since the compositor takes the first match."
 (defun ewm--handle-intercepted-command (event)
   "Queue intercepted EVENT for normal Emacs command processing."
   (when-let* ((key (alist-get 'key event))
-              ((stringp key)))
+              ((stringp key))
+              (keys (key-parse key))
+              ((not (and (= (length keys) 1)
+                         (run-hook-with-args-until-success
+                          'ewm-intercepted-command-functions (aref keys 0))))))
     ;; These are new keystrokes: record them for command keys and macros.
     ;; Append so multiple events received in one pipe read retain their order.
     (setq unread-command-events
           (nconc unread-command-events
-                 (mapcar (lambda (event) (cons t event)) (key-parse key))))))
+                 (mapcar (lambda (event) (cons t event)) keys)))))
 
 (provide 'ewm-input)
 ;;; ewm-input.el ends here

@@ -189,6 +189,21 @@ CALLS are newest first."
     (should (equal (mapcar (lambda (spec) (plist-get spec :description)) captured)
                    '("s-z")))))
 
+(ert-deftest ewm-input-tests/filter-can-intercept-a-key-another-way ()
+  "A spec returned by a filter function is sent in place of the one offered."
+  (let ((ewm-mode-map (make-sparse-keymap))
+        (ewm-intercept-keys-filter-functions
+         (list (lambda (spec)
+                 (and (equal (plist-get spec :description) "s-q")
+                      (plist-put (copy-sequence spec) :dispatch 'command)))))
+        captured)
+    (keymap-set ewm-mode-map "s-q" (ewm-key :intercept))
+    (cl-letf (((symbol-function 'ewm-intercept-keys-module)
+               (lambda (keys) (setq captured keys))))
+      (ewm--send-intercept-keys))
+    (should (equal (mapcar (lambda (spec) (plist-get spec :dispatch)) captured)
+                   '(command)))))
+
 (ert-deftest ewm-input-tests/mode-map-edit-resends-once-idle ()
   "Binding keys in `ewm-mode-map' resends the list once, when Emacs is idle."
   (let ((ewm-mode-map (make-sparse-keymap)) (sent 0))
@@ -238,6 +253,21 @@ CALLS are newest first."
     (should (equal unread-command-events '((t . ?a) (t . ?\s-2) (t . ?\s-3))))
     (should-not calls)
     (should (equal ewm-input--keyboard-capture-token 42))))
+
+(ert-deftest ewm-input-tests/intercepted-command-functions-take-a-key ()
+  "A function on `ewm-intercepted-command-functions' takes the key from the
+command loop; declined, the key is queued as before."
+  (let* ((unread-command-events nil)
+         seen
+         (ewm-intercepted-command-functions
+          (list (lambda (key) (push key seen) (eql key ?\s-1)))))
+    (ewm--handle-intercepted-command '((key . "s-1")))
+    (should-not unread-command-events)
+    (ewm--handle-intercepted-command '((key . "s-2")))
+    (should (equal unread-command-events '((t . ?\s-2))))
+    ;; A sequence is the command loop's.
+    (ewm--handle-intercepted-command '((key . "C-x C-f")))
+    (should (equal seen '(?\s-2 ?\s-1)))))
 
 ;;;; keyboard capture sync
 

@@ -311,7 +311,10 @@ Extension points other input code can use:
   field gained or lost focus
 - `ewm-text-input-client-functions`: deliver commits, preedits and handed-back
   keys some other way than text input (XIM uses it)
-- `ewm-intercept-keys-filter-functions`: keep keys from being intercepted
+- `ewm-intercept-keys-filter-functions`: keep keys from being intercepted,
+  or intercept them another way
+- `ewm-intercepted-command-functions`: take an intercepted key before the
+  command loop runs it
 
 Key interception only occurs when:
 1. Text input is active (app requested it)
