@@ -263,6 +263,12 @@ Keys DDSKK commonly binds in Emacs keep working mid conversion even if
 With nothing converting these keys behave as configured; while ▽/▼ is
 open C-m confirms, C-h deletes in the reading and C-g cancels.
 
+An XIM field (see below) has no text input to bring those keys back to
+Emacs: let through, they reach the client, and GTK runs its shortcuts
+(Mousepad's C-g) before its input method sees the key. In such a field
+the keys stay intercepted mid conversion, as commands, and
+`ewm-intercepted-command-functions` hands them to DDSKK.
+
 ## Xwayland Clients (XIM)
 
 X clients run through xwayland-satellite and never see `text_input_v3`, so

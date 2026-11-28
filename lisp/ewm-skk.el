@@ -205,7 +205,7 @@ KEY, compositor key RAW, is the key DDSKK just ran."
       (setq ewm-skk--converting converting)
       (ewm-skk--resend-intercepts))))
 
-(defun ewm-skk--lifted-p (spec)
+(defun ewm-skk--must-reach-p (spec)
   "Non-nil when intercept SPEC must reach DDSKK in the converting surface.
 That is every emulation in its scope, `ewm-mode-map' keys it binds to
 DDSKK commands, and `ewm-mode-map' keys its emulations shadow: with the
@@ -223,6 +223,40 @@ client would keep its preedit as typed text."
             (or (ewm-skk--emulation key)
                 (and (eq dispatch 'command)
                      (ewm-skk--skk-command-p (ewm-skk--binding key))))))))))
+
+(defun ewm-skk--lifted-p (spec)
+  "Non-nil when intercept SPEC is lifted for the converting surface.
+A text-input field gets the key from text input.  A field without one,
+such as an XIM client's, only gets it through the client, and a toolkit
+may take it as a shortcut before its input method sees it (GTK's C-g),
+so the key is intercepted as a command instead, which
+`ewm-skk--intercepted' takes."
+  (when (ewm-skk--must-reach-p spec)
+    (if ewm-text-input--client-active
+        t
+      (plist-put (copy-sequence spec) :dispatch 'command))))
+
+(defun ewm-skk--compositor-event (surface-id key)
+  "A compositor key event for KEY aimed at SURFACE-ID, with no keycode."
+  (let ((base (event-basic-type key))
+        (mods (event-modifiers key)))
+    `((surface_id . ,surface-id)
+      ,@(if (characterp base)
+            `((utf8 . ,(string (if (memq 'shift mods) (upcase base) base))))
+          `((keysym . ,(car (rassq base ewm-text-input--keysym-events)))))
+      ,@(cl-loop for (mod . flag) in '((control . ctrl) (meta . alt)
+                                       (super . logo) (shift . shift))
+                 when (memq mod mods) collect (cons flag t)))))
+
+(defun ewm-skk--intercepted (key)
+  "Give intercepted KEY to the converting surface's DDSKK, when it is focused.
+For `ewm-intercepted-command-functions'."
+  (when-let* ((buf ewm-skk--converting)
+              ((buffer-live-p buf))
+              (surface-id (buffer-local-value 'ewm-surface-id buf))
+              ((eql surface-id (ewm-get-focused-id))))
+    (ewm--handle-key (ewm-skk--compositor-event surface-id key))
+    t))
 
 ;;; Running keys
 
@@ -495,7 +529,8 @@ reading as preedit; other surfaces keep the plain input method relay."
     (funcall add 'ewm-text-input-surface-composer-functions #'ewm-skk--composer-p)
     (funcall add 'ewm-text-input-deactivate-hook #'ewm-skk--field-gone)
     (funcall add 'ewm-text-input-activate-hook #'ewm-skk--field-back)
-    (funcall add 'ewm-intercept-keys-filter-functions #'ewm-skk--lifted-p))
+    (funcall add 'ewm-intercept-keys-filter-functions #'ewm-skk--lifted-p)
+    (funcall add 'ewm-intercepted-command-functions #'ewm-skk--intercepted))
   (unless ewm-skk-mode
     (when ewm-skk--converting
       (setq ewm-skk--converting nil)

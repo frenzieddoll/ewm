@@ -10,7 +10,8 @@
 ;;
 ;; XELB, Xvfb, xterm and a C compiler with libX11 are not part of EWM.
 ;; Tests skip unless what they need is found; point EWM_TEST_LOAD_PATH
-;; (colon separated) at XELB, or let `package-activate-all' find it:
+;; (colon separated) at XELB (and ddskk and ccc for the DDSKK tests), or
+;; let `package-activate-all' find them:
 ;;   emacs -Q -batch -L lisp -l tests/ewm-xim-tests.el \
 ;;         -f ert-run-tests-batch-and-exit
 
@@ -40,6 +41,35 @@
   (and ewm-xim-tests--have-xim
        (executable-find "xterm")
        (ignore-errors (require 'xcb-xtest) t)))
+
+;; Keep the user's SKK setup and dictionaries out of the suite.
+(defvar ewm-xim-tests--skk-home (make-temp-file "ewm-xim-tests" t))
+(setq skk-user-directory ewm-xim-tests--skk-home
+      skk-init-file (expand-file-name "init" ewm-xim-tests--skk-home)
+      skk-jisyo (expand-file-name "jisyo" ewm-xim-tests--skk-home)
+      skk-jisyo-code 'utf-8
+      skk-backup-jisyo (expand-file-name "jisyo.bak" ewm-xim-tests--skk-home)
+      skk-record-file (expand-file-name "record" ewm-xim-tests--skk-home)
+      skk-large-jisyo nil
+      skk-cdb-large-jisyo nil
+      skk-server-host nil
+      skk-use-color-cursor nil
+      skk-show-mode-show nil
+      skk-egg-like-newline nil
+      skk-search-prog-list
+      `((skk-search-jisyo-file
+         '(,(expand-file-name "fixtures/skk-jisyo" ewm-xim-tests--dir) . utf-8)
+         0)))
+
+(defconst ewm-xim-tests--have-skk
+  (and ewm-xim-tests--have-xterm
+       (ignore-errors
+         (require 'ccc nil t)
+         (load "ddskk-autoloads" t t)
+         (require 'skk)
+         (require 'skk-leim)
+         (require 'ewm-skk)
+         t)))
 
 ;;; A private X server
 
@@ -170,9 +200,12 @@
   (let ((end (+ (float-time) seconds)))
     (while (< (float-time) end)
       (accept-process-output nil 0.02)
-      (while (eq (car-safe (car unread-command-events)) 'ewm-text-input-key)
+      (while (memq (car-safe (car unread-command-events))
+                   '(ewm-text-input-key ewm-skk-key))
         (let ((last-input-event (pop unread-command-events)))
-          (ewm-text-input--compose))))))
+          (if (eq (car last-input-event) 'ewm-skk-key)
+              (ewm-skk--compose)
+            (ewm-text-input--compose)))))))
 
 (defun ewm-xim-tests--fake (type keycode)
   (xcb:+request ewm-xim-tests--xtest
@@ -507,6 +540,73 @@ libX11 fails XCreateIC on any attribute the server did not list."
     (ewm-xim-tests--with-method
       (ewm-xim-tests--press "ab" 'return)
       (should (equal (ewm-xim-tests--wait-typed "AB\n") "AB\n")))))
+
+(ert-deftest ewm-xim-xterm-types-skk ()
+  "DDSKK commits kana and confirmed kanji; Return goes back as a key."
+  (skip-unless ewm-xim-tests--have-skk)
+  (ewm-xim-tests--with-xterm
+    (let ((ewm-text-input-key-functions nil)
+          (ewm-text-input-surface-composer-functions nil)
+          (ewm-text-input-deactivate-hook nil)
+          (ewm-intercept-keys-filter-functions nil)
+          (ewm-skk--converting nil))
+      (ewm-skk-mode 1)
+      (unwind-protect
+          (progn
+            (with-current-buffer surface (set-input-method "japanese-skk"))
+            (ewm-xim-tests--press "ka" "Nihon" ?\s)
+            (should (equal ewm-xim--preedit "▼日本"))
+            (ewm-xim-tests--press 'return)
+            (should (equal (ewm-xim-tests--wait-typed "か日本\n") "か日本\n"))
+            (should (equal ewm-xim--preedit "")))
+        (ewm-skk-mode -1)))))
+
+(ert-deftest ewm-xim-xterm-unfocus-drops-reading ()
+  "A client losing focus mid-conversion drops the reading, typing nothing."
+  (skip-unless ewm-xim-tests--have-skk)
+  (ewm-xim-tests--with-xterm
+    (let ((ewm-text-input-key-functions nil)
+          (ewm-text-input-surface-composer-functions nil)
+          (ewm-text-input-deactivate-hook nil)
+          (ewm-intercept-keys-filter-functions nil)
+          (ewm-skk--converting nil)
+          (xwin (ewm-xim-tests--focused ewm-xim-tests--xtest)))
+      (ewm-skk-mode 1)
+      (unwind-protect
+          (progn
+            (with-current-buffer surface (set-input-method "japanese-skk"))
+            (ewm-xim-tests--press "Nihon")
+            (should (string-prefix-p "▽にほ" ewm-xim--preedit))
+            (ewm-xim-tests--focus ewm-xim-tests--xtest xcb:InputFocus:None)
+            (with-timeout (5 (error "The reading was kept"))
+              (while (not (with-current-buffer surface (ewm-skk--idle-p)))
+                (ewm-xim-tests--pump 0.05)))
+            (should (equal ewm-xim--preedit ""))
+            (ewm-xim-tests--focus ewm-xim-tests--xtest xwin)
+            (ewm-xim-tests--pump 0.2)
+            (ewm-xim-tests--press "a" 'return)
+            (should (equal (ewm-xim-tests--wait-typed "あ\n") "あ\n")))
+        (ewm-skk-mode -1)))))
+
+(ert-deftest ewm-xim-xterm-unfocus-keeps-a-read ()
+  "Focus leaving for the input method's own read keeps the reading."
+  (skip-unless ewm-xim-tests--have-skk)
+  (ewm-xim-tests--with-xterm
+    (let ((ewm-text-input-key-functions nil)
+          (ewm-text-input-surface-composer-functions nil)
+          (ewm-text-input-deactivate-hook nil)
+          (ewm-intercept-keys-filter-functions nil)
+          (ewm-skk--converting nil))
+      (ewm-skk-mode 1)
+      (unwind-protect
+          (progn
+            (with-current-buffer surface (set-input-method "japanese-skk"))
+            (ewm-xim-tests--press "Nihon")
+            (let ((ewm-text-input--composing 10))
+              (ewm-xim-tests--focus ewm-xim-tests--xtest xcb:InputFocus:None)
+              (ewm-xim-tests--pump 0.5))
+            (should-not (with-current-buffer surface (ewm-skk--idle-p))))
+        (ewm-skk-mode -1)))))
 
 (ert-deftest ewm-xim-offers-on-the-spot ()
   "Both styles are offered, preedit callbacks first."
