@@ -75,7 +75,9 @@ or (key . KEYCODE).")
   (push (cons 'send (mapcar (lambda (k) (plist-get k :key)) keys))
         ewm-skk-tests--sent))
 (defvar ewm-skk-tests--intercepts nil "Key descriptions last sent to intercept.")
+(defvar ewm-skk-tests--specs nil "Intercept specs last sent.")
 (defun ewm-intercept-keys-module (specs)
+  (setq ewm-skk-tests--specs (append specs nil))
   (setq ewm-skk-tests--intercepts
         (mapcar (lambda (spec) (plist-get spec :description)) specs)))
 
@@ -471,6 +473,47 @@ or (key . KEYCODE).")
       (should (equal (sort (copy-sequence ewm-skk-tests--intercepts) #'string<) '("C-x" "s-o")))
       (ewm--handle-text-input-deactivated)
       (should (member "C-j" ewm-skk-tests--intercepts)))))
+
+(ert-deftest ewm-skk-tests/field-without-text-input-gets-keys-as-commands ()
+  "With no text-input field (XIM), keys DDSKK needs mid-conversion are
+intercepted as commands, not handed to the client, which could take them
+as shortcuts; they then reach DDSKK."
+  (ewm-skk-tests--with-surface
+    (ewm-skk-tests--emulate surface)
+    (let ((ewm--module-mode t)
+          (ewm-text-input--client-active nil)
+          (ewm-mode-map (make-sparse-keymap)))
+      (keymap-set ewm-mode-map "C-j" #'skk-kakutei)
+      (keymap-set ewm-mode-map "s-o" #'switch-to-buffer)
+      (cl-flet ((dispatch (desc)
+                  (mapcar (lambda (spec) (plist-get spec :dispatch))
+                          (seq-filter (lambda (spec) (equal (plist-get spec :description) desc))
+                                      ewm-skk-tests--specs))))
+        (ewm-skk-tests--type "Nihonn" ?\s)
+        (should (equal (ewm-skk-tests--preedit) "▼日本"))
+        (should (equal (dispatch "C-g") '(command)))
+        (should (equal (dispatch "C-j") '(command)))
+        (should (equal (dispatch "s-o") '(command)))
+        ;; C-g steps back to the reading, then cancels it.
+        (ewm--handle-intercepted-command '((key . "C-g")))
+        (ewm-skk-tests--run-queue)
+        (should (equal (ewm-skk-tests--preedit) "▽にほん"))
+        (ewm--handle-intercepted-command '((key . "C-g")))
+        (ewm-skk-tests--run-queue)
+        (should (equal (ewm-skk-tests--preedit) ""))
+        (should-not (ewm-skk-tests--sends))
+        (should (ewm-skk-tests--clean surface))
+        ;; Idle again: C-g emulates Escape, and keys reach Emacs as before.
+        (should (equal (car (dispatch "C-g")) '(emulate (:key "escape" :ctrl nil :alt nil :shift nil :super nil))))
+        (ewm--handle-intercepted-command '((key . "s-o")))
+        (should (equal unread-command-events (list (cons t (aref (kbd "s-o") 0)))))
+        (setq unread-command-events nil)
+        ;; C-f means nothing to DDSKK: it confirms, then sends its Right.
+        (ewm-skk-tests--type "Nihonn" ?\s)
+        (ewm--handle-intercepted-command '((key . "C-f")))
+        (ewm-skk-tests--run-queue)
+        (should (equal (ewm-skk-tests--commits) '("日本")))
+        (should (equal (ewm-skk-tests--sends) '(("right"))))))))
 
 (ert-deftest ewm-skk-tests/registration-clears-the-preedit-first ()
   "Registering a word clears the client's preedit before the minibuffer
