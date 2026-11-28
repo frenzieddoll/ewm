@@ -86,7 +86,8 @@ emacsPackage.pkgs.trivialBuild {
     root = ./../lisp;
     fileset = lib.fileset.intersection gitTrackedFiles ./../lisp;
   };
-  packageRequires = [ ewm-core ];
+  # ewm-xim.el is written with XELB.
+  packageRequires = [ ewm-core emacsPackage.pkgs.xelb ];
   turnCompilationWarningToError = true;
   passthru.module = "${./service.nix}";
   postInstall = ''

@@ -14,6 +14,7 @@
 | Delete surrounding text | `input_method_v2` | TODO | Cut in surface buffers, backspace during composition |
 | Input popup surface | `input_method_v2` | Done | Candidate window below the client cursor |
 | External input methods | `input_method_v2` | Done | `ewm-text-input-provider` hands the seat to fcitx5 or ibus |
+| Xwayland clients | XIM | Done | `ewm-xim-mode` (`lisp/ewm-xim.el`), needs XELB; on-the-spot and root-window styles |
 
 ### Priority
 
@@ -203,11 +204,107 @@ A field deactivating mid-composition aborts it.
 
 No environment variables needed (unlike X11's `XMODIFIERS`).
 
+## Xwayland Clients (XIM)
+
+X clients run through xwayland-satellite and never see `text_input_v3`, so
+the relay above cannot reach them. `lisp/ewm-xim.el` makes Emacs an XIM
+server on the Xwayland display instead, written with XELB and ported from
+EXWM's `exwm-xim.el`. It is opt-in, and only loading it needs XELB:
+
+```elisp
+(require 'ewm-xim)
+(ewm-xim-mode 1)
+```
+
+Start X clients with the server named in `XMODIFIERS`. Setting it for
+the whole session is harmless: only Xlib reads it, so Wayland clients are
+unaffected.
+
+```sh
+XMODIFIERS=@im=ewm-xim xterm
+```
+
+GTK 3 on X11 picks its XIM module by itself in the ja, ko, zh and th
+locales; in others, set `GTK_IM_MODULE=xim` for the app (not for the
+session, where it would also take Wayland GTK apps off text input). A GTK
+app that can run on Wayland uses text input instead, unless it is made to
+run on X11:
+
+```sh
+XMODIFIERS=@im=ewm-xim GTK_IM_MODULE=xim GDK_BACKEND=x11 mousepad
+```
+
+Then turn on the input method in the app's surface buffer, as for a
+Wayland app. `xprop -root XIM_SERVERS` lists `@server=ewm-xim` while the
+server runs. A client started before the server does not use it; restart
+the client.
+
+### How It Works
+
+```
+X client            xwayland-satellite / Xwayland            Emacs (ewm-xim)
+    |                              |                              |
+    |  [user types]                |                              |
+    |--XIM FORWARD_EVENT (KeyPress, over X ClientMessages)------->|
+    |<--SYNC_REPLY (at once)--------------------------------------|
+    |                              |      ewm--handle-key         |
+    |                              |      (focused surface)       |
+    |<--COMMIT (COMPOUND_TEXT) or FORWARD_EVENT (key unused)------|
+```
+
+- The server takes the `@server=ewm-xim` selection, lists it in the root
+  window's `XIM_SERVERS` and answers the `LOCALES` and `TRANSPORT` queries.
+  Like EXWM it offers transport 0.0 over the X connection and static
+  event flow. It offers two input styles: on-the-spot
+  (`XIMPreeditCallbacks | XIMStatusNothing`) and root-window
+  (`XIMPreeditNothing | XIMStatusNothing`).
+- Every key press the client forwards is answered with `SYNC_REPLY` at
+  once, since Xlib blocks until it is. Emacs's answer follows later.
+- The key becomes a compositor key event for the focused surface. If that
+  surface's buffer has an input method, it goes through `ewm--handle-key`
+  like a text-input key, so input methods serve X clients unchanged.
+  Otherwise it is handed straight back.
+- What the input method commits, shows as preedit or hands back returns
+  over XIM through `ewm-text-input-client-functions` instead of text
+  input. An on-the-spot client (GTK, Wine) is sent `PREEDIT_START`,
+  `PREEDIT_DRAW` and `PREEDIT_DONE`, and draws the reading underlined in
+  its field. A commit ends the preedit first. The root-window style
+  (xterm) gives the client no place for preedit, so it shows in the echo
+  area.
+- A field losing focus (`UNSET_IC_FOCUS`) has its preedit ended. Not while
+  the input method itself reads, as when a read of its own takes the focus
+  to the minibuffer.
+- xwayland-satellite starts on the first X connection, and the server's is
+  one: it connects once EWM is ready (`ewm-mode-hook`), so Xwayland is up
+  and the server registered before any client calls `XOpenIM`. If Xwayland
+  goes away the server reconnects after `ewm-xim-reconnect-delay`, and
+  gives up after repeated quick failures.
+- XELB writes the count of `XIMStyles` as a byte count, which current
+  libX11 rejects ("input method doesn't support any style"). The server
+  marshals the styles with the count fixed.
+
+### Limitations
+
+- The caret is always at the end of the preedit, and the whole of it is
+  underlined. No status callbacks: the input method's mode shows in the
+  surface buffer's mode line.
+- Keys are mapped to the focused surface, not to the X window that sent
+  them; with one X client focused at a time they agree.
+- The input method only gets the keys the client forwards, and a toolkit
+  may run its own shortcuts first. GTK does: Mousepad binds C-o, C-i and
+  C-p, so kkc's `kkc-longer`, `kkc-shorter` and `kkc-prev` never get them
+  there; SPC and RET still work. A text-input field has no such gap,
+  since the compositor hands keys to Emacs before the client.
+
 ### Implementation Notes
 
 The compositor implements both protocols:
 - `zwp_text_input_v3` (client-side): Apps request text input
 - `zwp_input_method_v2` (compositor-side): Manages input method state
+
+Extension points other input code can use:
+- `ewm-text-input-client-functions`: deliver commits, preedits and handed-back
+  keys some other way than text input (XIM uses it)
 
 Key interception only occurs when:
 1. Text input is active (app requested it)
