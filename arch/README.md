@@ -1,7 +1,10 @@
 # Arch Linux で EWM を使う（package-vc-install）
 
 EXWM と同じく、Emacs のパッケージとして入れて init.el で設定し、TTY から起動します。
-PKGBUILD は使いません。Rust のモジュール（`ewm-core.so`）は、初めて `ewm` を読み込んだときに cargo でビルドされます（vterm と同じ方式です）。
+Rust のモジュール（`ewm-core.so`）は、初めて `ewm` を読み込んだときに cargo でビルドされます（vterm と同じ方式です）。
+
+PKGBUILD（`ewm-skk-git`）で入れる方法も残しています。どちらか片方だけを入れてください。
+両方あると、PKGBUILD 版のモジュールに package-vc 版の Lisp が混ざって読み込まれることがあります。
 
 ## 1. システムのパッケージ（pacman）
 
@@ -17,7 +20,7 @@ sudo pacman -S --needed xorg-xwayland wl-clipboard grim slurp
 
 - `emacs-wayland` は PGTK 版の Emacs です。EWM はこれが必要です。
 - `rust` と `clang` はモジュールのビルドに使います。ビルド後も、ewm を更新したときの再ビルドに必要です。
-- pipewire を入れない場合は、`ewm-build-cargo-arguments` から `"--features" "screencast"` を外してください。
+- ビルドの引数は PKGBUILD と同じ `cargo build --release --locked` です。PipeWire での画面共有を使う場合は、`ewm-build-cargo-arguments` に `"--features" "screencast"` を足して `M-x ewm-build-module` で作り直してください。
 
 ## 2. Emacs のパッケージ
 
@@ -67,13 +70,23 @@ if [[ -z $WAYLAND_DISPLAY && $(tty) == /dev/tty1 ]]; then
 fi
 ```
 
-`startw` は、日本語入力用の環境変数（`XMODIFIERS=@im=ewm-xim` など）を設定してから、`emacs --fg-daemon=ewm -f ewm-start-module` を実行します。
-init.el は普通に読み込まれます。`emacsclient -s ewm` で接続できます。
+`startw` は、日本語入力用の環境変数（`XMODIFIERS=@im=ewm-xim` など）を設定してから Emacs を起動します。`emacsclient -s ewm` で接続できます。
 
-## PKGBUILD 版からの移行
+- package-vc 版：`emacs --fg-daemon=ewm -f ewm-start-module`。init.el（と early-init.el）は普通に読み込まれます。
+- PKGBUILD 版（`/usr/lib/ewm/libewm_core.so` がある場合）：以前と同じく `emacs -Q … -l ewm -l ~/.emacs.d/init.el -f ewm-start-module`。PKGBUILD は `/usr/bin/startw` も入れます。
+
+## PKGBUILD 版から package-vc 版への移行
 
 ```sh
 sudo pacman -R ewm-skk-git
 ```
 
-`/usr/share/emacs/site-lisp/ewm` が残っていると、古い Lisp が読み込まれることがあります。削除されたことを確認してください。
+`/usr/lib/ewm` と `/usr/share/emacs/site-lisp/ewm` が消えたことを確認してください。残っていると、startw は PKGBUILD 版として起動します。
+
+## PKGBUILD で入れる場合
+
+```sh
+cd arch && makepkg -si
+```
+
+この場合、init.el に `:vc` の設定は要りません。
