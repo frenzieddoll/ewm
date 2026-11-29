@@ -36,3 +36,8 @@ fn ewm_cursor_ert_suite() {
 fn ewm_session_ert_suite() {
     common::run_ert_suite("ewm-session-tests.el");
 }
+
+#[test]
+fn ewm_build_ert_suite() {
+    common::run_ert_suite("ewm-build-tests.el");
+}

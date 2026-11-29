@@ -9,3 +9,4 @@ result
 /docs/showcase/*.png
 proptest-regressions/
 *.proptest-regressions
+/lisp/ewm-core.so

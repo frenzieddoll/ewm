@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
+# Start EWM from a TTY, with EWM installed by package-vc-install.
+# Copy it into your PATH (e.g. ~/.local/bin/startw) or run it from
+# the checkout: ~/.emacs.d/elpa/ewm/arch/startw
 
 set -euo pipefail
 
-EMACS_BIN="/usr/bin/emacs"
-INIT_FILE="$HOME/.emacs.d/init.el"
-EWM_LISP="/usr/share/emacs/site-lisp/ewm"
+EMACS_BIN="${EMACS_BIN:-emacs}"
 
-export EWM_MODULE_PATH="/usr/lib/ewm/libewm_core.so"
 export EWM=enable
 export LANG=ja_JP.UTF-8
 
-dconf load / < "$HOME/.config/dconf/gnome-settings.ini"
+if [[ -f "$HOME/.config/dconf/gnome-settings.ini" ]]; then
+    dconf load / < "$HOME/.config/dconf/gnome-settings.ini"
+fi
 
 # Wayland clients use text-input-v3; do not route them to fcitx/ibus.
 unset GTK_IM_MODULE
@@ -20,10 +22,6 @@ unset QT_IM_MODULE
 # GTK_IM_MODULE=xim stays per app: set globally it would break Wayland GTK.
 export XMODIFIERS=@im=ewm-xim
 
-exec "$EMACS_BIN" \
-    -Q \
-    --fg-daemon=ewm \
-    -L "$EWM_LISP" \
-    -l ewm \
-    -l "$INIT_FILE" \
-    -f ewm-start-module
+# The init file loads as usual, package.el puts ewm on the load path, and
+# the first start builds the Rust module (see ewm-build.el).
+exec "$EMACS_BIN" --fg-daemon=ewm -f ewm-start-module

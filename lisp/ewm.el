@@ -3,12 +3,15 @@
 ;; Copyright (C) 2026 Evgeny Zemtsov
 ;; SPDX-License-Identifier: GPL-3.0-or-later
 
-;; Package-Requires: ((emacs "29.1"))
+;; Package-Requires: ((emacs "29.1") (xelb "0.23"))
 
 ;;; Commentary:
 
 ;; EWM integrates Emacs with a Wayland compositor, providing an EXWM-like
 ;; experience without the single-threaded limitations.
+;;
+;; Installed from source (`package-vc-install'), EWM builds its Rust
+;; module with cargo when first loaded; see ewm-build.el.
 ;;
 ;; Usage: M-x ewm-start-module
 ;;   Starts the compositor as a thread within Emacs.
@@ -36,11 +39,19 @@
 (require 'ewm-input)
 (require 'ewm-compat)
 
+(require 'ewm-build)
+
+;; EWM_MODULE_PATH names a module built elsewhere, as for development.
+;; Otherwise a source install builds its own, and a prebuilt one comes
+;; from the load path.
 (unless (featurep 'ewm-core)
   (let ((path (getenv "EWM_MODULE_PATH")))
     (if (and path (file-exists-p path))
         (module-load path)
-      (require 'ewm-core))))
+      (let ((module (ewm-build-ensure-module)))
+        (if module
+            (module-load module)
+          (require 'ewm-core))))))
 
 ;;; Event channel
 
