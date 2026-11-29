@@ -9,7 +9,8 @@
 ;; EWM has the compositor sources next to its Lisp files but no compiled
 ;; module.  Like vterm, it builds the module with cargo the first time it is
 ;; loaded, and again when the sources are newer than the module, as after a
-;; `package-vc-upgrade'.  The module lands next to ewm.el as ewm-core.so.
+;; `package-vc-upgrade', or when `ewm-build-cargo-arguments' changed.  The
+;; module lands next to ewm.el as ewm-core.so.
 ;;
 ;; The system libraries (wayland, libinput, mesa, ...) and a Rust toolchain
 ;; come from the distribution.  Installs that ship a prebuilt module, such as
@@ -28,7 +29,8 @@
 
 (defcustom ewm-build-module-automatically 'ask
   "What to do when loading EWM finds the ewm-core module missing or stale.
-A module is stale when the compositor sources are newer than it.
+A module is stale when the compositor sources are newer than it, or
+when it was built with other `ewm-build-cargo-arguments'.
 `ask' asks first; where Emacs cannot ask, such as in a daemon with no
 client frame, it builds as for t.  t builds without asking.  nil never
 builds: a missing module is then an error, a stale one only a warning."
@@ -78,6 +80,33 @@ repository layout."
   "Return the file a built ewm-core module is installed as."
   (expand-file-name (concat "ewm-core" module-file-suffix)
                     ewm-build--lisp-directory))
+
+(defun ewm-build--arguments-file ()
+  "Return the file recording the cargo arguments the module was built with."
+  (concat (ewm-build-module-file) ".args"))
+
+(defun ewm-build--recorded-arguments ()
+  "Return the cargo arguments recorded for the built module.
+Return the symbol `unknown' when nothing readable is recorded, as for a
+module built before the arguments were recorded."
+  (let ((file (ewm-build--arguments-file)))
+    (or (and (file-readable-p file)
+             (ignore-errors
+               (with-temp-buffer
+                 (insert-file-contents file)
+                 (let ((args (read (current-buffer))))
+                   (and (listp args) (seq-every-p #'stringp args)
+                        (list args))))))
+        '(unknown))))
+
+(defun ewm-build-module-arguments-changed-p ()
+  "Return non-nil when the module was built with other cargo arguments.
+The arguments compared are `ewm-build-cargo-arguments'.  A module with
+no record of its arguments is not taken as changed."
+  (let ((recorded (car (ewm-build--recorded-arguments))))
+    (and (file-exists-p (ewm-build-module-file))
+         (not (eq recorded 'unknown))
+         (not (equal recorded ewm-build-cargo-arguments)))))
 
 (defun ewm-build--target-directory (source)
   "Return cargo's target directory for the sources in SOURCE."
@@ -157,11 +186,21 @@ already loaded the new one takes effect after Emacs restarts."
     (let ((temp (make-temp-name (concat module ".new"))))
       (copy-file built temp t)
       (rename-file temp module t))
+    (with-temp-file (ewm-build--arguments-file)
+      (prin1 ewm-build-cargo-arguments (current-buffer))
+      (insert "\n"))
     (message (if (featurep 'ewm-core)
                  "Built %s; restart Emacs to load it"
                "Built %s")
              module)
     module))
+
+(defun ewm-build--rebuild-reason (source)
+  "Return why the module built from SOURCE needs building, or nil.
+The reason is `missing', `sources' or `arguments'."
+  (cond ((not (file-exists-p (ewm-build-module-file))) 'missing)
+        ((ewm-build-module-stale-p source) 'sources)
+        ((ewm-build-module-arguments-changed-p) 'arguments)))
 
 (defun ewm-build-ensure-module ()
   "Build the ewm-core module if it is missing or stale, as configured.
@@ -169,19 +208,25 @@ Return the module file to load when EWM has sources here, else nil:
 the module then comes from the load path, as a prebuilt one.  Batch
 Emacs never builds, it only uses a module that is already there."
   (when-let* ((source (ewm-build-source-directory)))
-    (let ((module (ewm-build-module-file)))
-      (when (and (not noninteractive) (ewm-build-module-stale-p source))
-        (let ((missing (not (file-exists-p module))))
-          (if (and ewm-build-module-automatically
-                   (or (not (eq ewm-build-module-automatically 'ask))
-                       (not (ewm-build--can-ask-p))
-                       (y-or-n-p (if missing
-                                     "EWM needs its ewm-core module.  Build it now with cargo? "
-                                   "The ewm-core module is older than its sources.  Rebuild it now? "))))
-              (ewm-build-module)
-            (if missing
-                (user-error "The ewm-core module is not built; run M-x ewm-build-module")
-              (display-warning 'ewm "The ewm-core module is older than its sources; run M-x ewm-build-module")))))
+    (let ((module (ewm-build-module-file))
+          (reason (and (not noninteractive) (ewm-build--rebuild-reason source))))
+      (when reason
+        (if (and ewm-build-module-automatically
+                 (or (not (eq ewm-build-module-automatically 'ask))
+                     (not (ewm-build--can-ask-p))
+                     (y-or-n-p
+                      (pcase reason
+                        ('missing "EWM needs its ewm-core module.  Build it now with cargo? ")
+                        ('sources "The ewm-core module is older than its sources.  Rebuild it now? ")
+                        ('arguments "The ewm-core module was built with other `ewm-build-cargo-arguments'.  Rebuild it now? ")))))
+            (ewm-build-module)
+          (pcase reason
+            ('missing
+             (user-error "The ewm-core module is not built; run M-x ewm-build-module"))
+            ('sources
+             (display-warning 'ewm "The ewm-core module is older than its sources; run M-x ewm-build-module"))
+            ('arguments
+             (display-warning 'ewm "The ewm-core module was built with other `ewm-build-cargo-arguments'; run M-x ewm-build-module")))))
       (and (file-exists-p module) module))))
 
 (provide 'ewm-build)

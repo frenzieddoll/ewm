@@ -52,6 +52,38 @@ if command -v systemd-run >/dev/null; then
     trap stop_graphical_session EXIT
 fi
 
+# Screen sharing needs these at run time, EWM itself does not.  Warn about
+# missing ones on the TTY and in the journal (startw tag); Emacs then
+# takes over the screen, so the TTY text shows again after EWM exits.
+warn_screen_sharing() {
+    local missing=() portals_conf=
+    [[ -x /usr/lib/xdg-desktop-portal || -x /usr/libexec/xdg-desktop-portal ]] ||
+        missing+=(xdg-desktop-portal)
+    [[ -x /usr/lib/xdg-desktop-portal-gnome || -x /usr/libexec/xdg-desktop-portal-gnome ]] ||
+        missing+=(xdg-desktop-portal-gnome)
+    command -v pipewire >/dev/null || missing+=(pipewire)
+    command -v wireplumber >/dev/null || missing+=(wireplumber)
+    local dir
+    for dir in "${XDG_CONFIG_HOME:-$HOME/.config}/xdg-desktop-portal" \
+               /etc/xdg-desktop-portal /usr/share/xdg-desktop-portal; do
+        [[ -f "$dir/ewm-portals.conf" ]] && portals_conf=yes
+    done
+
+    local msgs=()
+    ((${#missing[@]})) &&
+        msgs+=("screen sharing needs: ${missing[*]} (sudo pacman -S --needed ${missing[*]})")
+    [[ -n $portals_conf ]] ||
+        msgs+=("screen sharing needs ewm-portals.conf in ~/.config/xdg-desktop-portal (see arch/README.md)")
+    local msg
+    for msg in "${msgs[@]}"; do
+        echo "startw: warning: $msg" >&2
+        command -v systemd-cat >/dev/null &&
+            echo "warning: $msg" | systemd-cat -t startw -p warning
+    done
+    return 0
+}
+warn_screen_sharing
+
 if [[ -f "$SYSTEM_MODULE" ]]; then
     export EWM_MODULE_PATH="$SYSTEM_MODULE"
     "$EMACS_BIN" \

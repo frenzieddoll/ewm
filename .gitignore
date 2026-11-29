@@ -10,3 +10,4 @@ result
 proptest-regressions/
 *.proptest-regressions
 /lisp/ewm-core.so
+/lisp/ewm-core.so.args

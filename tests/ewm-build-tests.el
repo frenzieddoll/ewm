@@ -109,5 +109,43 @@ are bound in BODY."
         (should (equal (ewm-build-ensure-module) (ewm-build-module-file)))
         (should warned)))))
 
+(ert-deftest ewm-build-arguments-changed-when-recorded-differently ()
+  "A module recorded with other cargo arguments is rebuilt; no record is not."
+  (ewm-build-tests--with-checkout 'repo
+    (let ((ewm-build-cargo-arguments '("build" "--release")))
+      (ewm-build-tests--touch (expand-file-name "Cargo.toml" source) -100)
+      (ewm-build-tests--touch (expand-file-name "src/lib.rs" source) -100)
+      (ewm-build-tests--touch (ewm-build-module-file) -50)
+      (should-not (ewm-build-module-arguments-changed-p))
+      (should-not (ewm-build--rebuild-reason source))
+      (write-region (prin1-to-string '("build" "--release")) nil
+                    (ewm-build--arguments-file))
+      (should-not (ewm-build-module-arguments-changed-p))
+      (write-region (prin1-to-string '("build" "--release" "--features" "screencast"))
+                    nil (ewm-build--arguments-file))
+      (should (ewm-build-module-arguments-changed-p))
+      (should (eq (ewm-build--rebuild-reason source) 'arguments)))))
+
+(ert-deftest ewm-build-ensure-asks-when-arguments-changed ()
+  "Changed arguments are asked about; a no keeps the module and warns."
+  (ewm-build-tests--with-checkout 'repo
+    (ewm-build-tests--touch (expand-file-name "Cargo.toml" source) -100)
+    (ewm-build-tests--touch (expand-file-name "src/lib.rs" source) -100)
+    (ewm-build-tests--touch (ewm-build-module-file) -50)
+    (write-region (prin1-to-string '("build")) nil (ewm-build--arguments-file))
+    (let ((noninteractive nil)
+          (ewm-build-module-automatically 'ask)
+          asked warned)
+      (cl-letf (((symbol-function 'ewm-build-module)
+                 (lambda () (error "Should not build")))
+                ((symbol-function 'ewm-build--can-ask-p) (lambda () t))
+                ((symbol-function 'y-or-n-p)
+                 (lambda (prompt) (setq asked prompt) nil))
+                ((symbol-function 'display-warning)
+                 (lambda (&rest _) (setq warned t))))
+        (should (equal (ewm-build-ensure-module) (ewm-build-module-file)))
+        (should (string-match-p "ewm-build-cargo-arguments" asked))
+        (should warned)))))
+
 (provide 'ewm-build-tests)
 ;;; ewm-build-tests.el ends here

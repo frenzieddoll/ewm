@@ -52,7 +52,9 @@ ewm-skk を使う場合は、MELPA から `ddskk` も入れてください。ewm
 - そのまま下の手順で起動する。ewm を読み込んだ時点でモジュールが無ければ、その場でビルドします。
 
 `M-x package-vc-upgrade` で ewm を更新して compositor のソースが新しくなった場合は、次に起動したときにモジュールを作り直します。
+`ewm-build-cargo-arguments` を変えた場合も、次に起動したときに作り直すか聞きます（最後にビルドしたときの引数は `lisp/ewm-core.so.args` に記録されます）。
 挙動は `ewm-build-module-automatically` で変えられます（`ask`、`t`、`nil`）。
+startw で起動したときのように、まだ質問できない daemon の中では、`ask` でも聞かずにビルドします。前もって普通の Emacs で `M-x ewm-build-module` を実行しておけば、起動時にビルドが走ることはありません。
 
 ## 4. 起動
 
@@ -91,6 +93,7 @@ fi
 2. モジュールは初期設定で screencast 付きでビルドされます。PKGBUILD 版も screencast 付きでビルドし、`ewm-portals.conf` を `/usr/share/xdg-desktop-portal/` に入れます（1. のパッケージは optdepends です）。
 
 gnome のポータルは `graphical-session.target` の中でしか起動しません。startw は Emacs が動いているあいだ、この target を立ち上げておきます（`ewm-graphical-session-<名前>` という unit を使います）。
+画面共有に必要なパッケージや `ewm-portals.conf` が無いと、startw は起動時に警告を出します。警告は TTY（EWM を終了すると見えます）と journal（`journalctl --user -t startw`）に出ます。EWM 自体はそのまま起動します。
 ログインしてから startw より前にポータルが起動していた場合は、`systemctl --user restart xdg-desktop-portal` で起動し直してください。
 
 ## PKGBUILD 版から package-vc 版への移行
