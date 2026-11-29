@@ -35,6 +35,8 @@ optdepends=(
     'wl-clipboard: Clipboard tools'
     'grim: Screenshots'
     'slurp: Region selection'
+    'xdg-desktop-portal-gnome: Screen sharing'
+    'wireplumber: Screen sharing'
 )
 
 source=(
