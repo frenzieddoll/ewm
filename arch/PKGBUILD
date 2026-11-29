@@ -58,7 +58,8 @@ build() {
 
     cargo build \
         --release \
-        --locked
+        --locked \
+        --features screencast
 }
 
 package() {
@@ -75,6 +76,10 @@ package() {
 
     install -m644 lisp/*.el \
         "$pkgdir/usr/share/emacs/site-lisp/ewm/"
+
+    # Portal backends for XDG_CURRENT_DESKTOP=ewm (screen sharing)
+    install -Dm644 resources/ewm-portals.conf \
+        "$pkgdir/usr/share/xdg-desktop-portal/ewm-portals.conf"
 
     # Start Script
     install -Dm755 \

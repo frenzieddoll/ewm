@@ -93,7 +93,7 @@ fi
    (setopt ewm-build-cargo-arguments
            '("build" "--release" "--locked" "--features" "screencast"))
    ```
-   そのあと `M-x ewm-build-module`。PKGBUILD 版は screencast なしでビルドしています。
+   そのあと `M-x ewm-build-module`。PKGBUILD 版は screencast 付きでビルドし、`ewm-portals.conf` も `/usr/share/xdg-desktop-portal/` に入れます（1. のパッケージは optdepends です）。
 
 gnome のポータルは `graphical-session.target` の中でしか起動しません。startw は Emacs が動いているあいだ、この target を立ち上げておきます（`ewm-graphical-session-<名前>` という unit を使います）。
 ログインしてから startw より前にポータルが起動していた場合は、`systemctl --user restart xdg-desktop-portal` で起動し直してください。
