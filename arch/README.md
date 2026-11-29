@@ -20,7 +20,7 @@ sudo pacman -S --needed xorg-xwayland wl-clipboard grim slurp
 
 - `emacs-wayland` は PGTK 版の Emacs です。EWM はこれが必要です。
 - `rust` と `clang` はモジュールのビルドに使います。ビルド後も、ewm を更新したときの再ビルドに必要です。
-- ビルドの引数は PKGBUILD と同じ `cargo build --release --locked` です。PipeWire での画面共有を使う場合は、`ewm-build-cargo-arguments` に `"--features" "screencast"` を足して `M-x ewm-build-module` で作り直してください。
+- ビルドの引数は PKGBUILD と同じ `cargo build --release --locked --features screencast` です。画面共有（PipeWire）が要らなければ、`ewm-build-cargo-arguments` から `"--features" "screencast"` を外せます。
 
 ## 2. Emacs のパッケージ
 
@@ -88,12 +88,7 @@ fi
    install -Dm644 ~/.emacs.d/elpa/ewm/resources/ewm-portals.conf \
        ~/.config/xdg-desktop-portal/ewm-portals.conf
    ```
-2. モジュールを screencast 付きでビルドする（init.el に書いておくと、作り直すときも付きます）。
-   ```elisp
-   (setopt ewm-build-cargo-arguments
-           '("build" "--release" "--locked" "--features" "screencast"))
-   ```
-   そのあと `M-x ewm-build-module`。PKGBUILD 版は screencast 付きでビルドし、`ewm-portals.conf` も `/usr/share/xdg-desktop-portal/` に入れます（1. のパッケージは optdepends です）。
+2. モジュールは初期設定で screencast 付きでビルドされます。PKGBUILD 版も screencast 付きでビルドし、`ewm-portals.conf` を `/usr/share/xdg-desktop-portal/` に入れます（1. のパッケージは optdepends です）。
 
 gnome のポータルは `graphical-session.target` の中でしか起動しません。startw は Emacs が動いているあいだ、この target を立ち上げておきます（`ewm-graphical-session-<名前>` という unit を使います）。
 ログインしてから startw より前にポータルが起動していた場合は、`systemctl --user restart xdg-desktop-portal` で起動し直してください。

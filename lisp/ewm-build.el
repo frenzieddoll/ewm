@@ -43,11 +43,12 @@ builds: a missing module is then an error, a stale one only a warning."
   :group 'ewm-build)
 
 (defcustom ewm-build-cargo-arguments
-  '("build" "--release" "--locked")
+  '("build" "--release" "--locked" "--features" "screencast")
   "Arguments to cargo for building the ewm-core module.
 The build must stay a release one, the module is taken from the
-release directory of `ewm-build-target-directory'.  Add \"--features\"
-\"screencast\" for screen sharing through PipeWire."
+release directory of `ewm-build-target-directory'.  The screencast
+feature is screen sharing through PipeWire; without it the build needs
+no PipeWire headers."
   :type '(repeat string)
   :group 'ewm-build)
 
