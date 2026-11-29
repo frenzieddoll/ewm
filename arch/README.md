@@ -72,6 +72,8 @@ fi
 
 `startw` は、日本語入力用の環境変数（`XMODIFIERS=@im=ewm-xim` など）を設定してから Emacs を起動します。`emacsclient -s ewm` で接続できます。
 
+別のセッションがすでに動いているときに試す場合は、`EWM_DAEMON_NAME=ewm-test startw` のようにサーバー名を変えてください。同じ名前だと、daemon は最初のフレームを作った直後に終了します（エラーの文面はそのフレームに出るので、TTY には何も出ません）。
+
 - package-vc 版：`emacs --fg-daemon=ewm -f ewm-start-module`。init.el（と early-init.el）は普通に読み込まれます。
 - PKGBUILD 版（`/usr/lib/ewm/libewm_core.so` がある場合）：以前と同じく `emacs -Q … -l ewm -l ~/.emacs.d/init.el -f ewm-start-module`。PKGBUILD は `/usr/bin/startw` も入れます。
 

@@ -10,6 +10,9 @@
 set -euo pipefail
 
 EMACS_BIN="${EMACS_BIN:-emacs}"
+# The Emacs server name.  Give a test session its own, a name already in
+# use makes the daemon exit right after its first frame.
+DAEMON_NAME="${EWM_DAEMON_NAME:-ewm}"
 INIT_FILE="$HOME/.emacs.d/init.el"
 SYSTEM_LISP="/usr/share/emacs/site-lisp/ewm"
 SYSTEM_MODULE="/usr/lib/ewm/libewm_core.so"
@@ -33,11 +36,11 @@ if [[ -f "$SYSTEM_MODULE" ]]; then
     export EWM_MODULE_PATH="$SYSTEM_MODULE"
     exec "$EMACS_BIN" \
         -Q \
-        --fg-daemon=ewm \
+        --fg-daemon="$DAEMON_NAME" \
         -L "$SYSTEM_LISP" \
         -l ewm \
         -l "$INIT_FILE" \
         -f ewm-start-module
 fi
 
-exec "$EMACS_BIN" --fg-daemon=ewm -f ewm-start-module
+exec "$EMACS_BIN" --fg-daemon="$DAEMON_NAME" -f ewm-start-module
