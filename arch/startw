@@ -32,15 +32,35 @@ unset QT_IM_MODULE
 # GTK_IM_MODULE=xim stays per app: set globally it would break Wayland GTK.
 export XMODIFIERS=@im=ewm-xim
 
+# Portals such as xdg-desktop-portal-gnome (screen sharing) only start
+# inside graphical-session.target, which refuses a manual start.  A unit
+# bound to it holds it up while Emacs runs; Emacs itself stays in the
+# login session, which owns the seat.
+SESSION_UNIT="ewm-graphical-session-$DAEMON_NAME"
+
+stop_graphical_session() {
+    systemctl --user stop "$SESSION_UNIT" 2>/dev/null || true
+    systemctl --user reset-failed "$SESSION_UNIT" 2>/dev/null || true
+}
+
+if command -v systemd-run >/dev/null; then
+    stop_graphical_session
+    systemd-run --user --quiet --unit="$SESSION_UNIT" \
+        -p BindsTo=graphical-session.target \
+        -p Before=graphical-session.target \
+        sleep infinity || true
+    trap stop_graphical_session EXIT
+fi
+
 if [[ -f "$SYSTEM_MODULE" ]]; then
     export EWM_MODULE_PATH="$SYSTEM_MODULE"
-    exec "$EMACS_BIN" \
+    "$EMACS_BIN" \
         -Q \
         --fg-daemon="$DAEMON_NAME" \
         -L "$SYSTEM_LISP" \
         -l ewm \
         -l "$INIT_FILE" \
         -f ewm-start-module
+else
+    "$EMACS_BIN" --fg-daemon="$DAEMON_NAME" -f ewm-start-module
 fi
-
-exec "$EMACS_BIN" --fg-daemon="$DAEMON_NAME" -f ewm-start-module

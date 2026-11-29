@@ -77,6 +77,27 @@ fi
 - package-vc 版：`emacs --fg-daemon=ewm -f ewm-start-module`。init.el（と early-init.el）は普通に読み込まれます。
 - PKGBUILD 版（`/usr/lib/ewm/libewm_core.so` がある場合）：以前と同じく `emacs -Q … -l ewm -l ~/.emacs.d/init.el -f ewm-start-module`。PKGBUILD は `/usr/bin/startw` も入れます。
 
+## 画面共有（screencast）
+
+ブラウザや OBS からの画面共有は、xdg-desktop-portal-gnome と PipeWire を経由します。
+
+1. 必要なパッケージとポータルの設定。
+   ```sh
+   sudo pacman -S --needed xdg-desktop-portal-gnome wireplumber
+   systemctl --user enable --now wireplumber
+   install -Dm644 ~/.emacs.d/elpa/ewm/resources/ewm-portals.conf \
+       ~/.config/xdg-desktop-portal/ewm-portals.conf
+   ```
+2. モジュールを screencast 付きでビルドする（init.el に書いておくと、作り直すときも付きます）。
+   ```elisp
+   (setopt ewm-build-cargo-arguments
+           '("build" "--release" "--locked" "--features" "screencast"))
+   ```
+   そのあと `M-x ewm-build-module`。PKGBUILD 版は screencast なしでビルドしています。
+
+gnome のポータルは `graphical-session.target` の中でしか起動しません。startw は Emacs が動いているあいだ、この target を立ち上げておきます（`ewm-graphical-session-<名前>` という unit を使います）。
+ログインしてから startw より前にポータルが起動していた場合は、`systemctl --user restart xdg-desktop-portal` で起動し直してください。
+
 ## PKGBUILD 版から package-vc 版への移行
 
 ```sh
